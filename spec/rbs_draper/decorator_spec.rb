@@ -75,7 +75,10 @@ RSpec.describe RbsDraper::Decorator do
             def object: () -> Article
             def article: () -> Article
 
+            def another_meth: () -> void
             def meth: () -> void
+            alias read_attribute_for_serialization read_attribute_for_validation
+            alias read_attribute_for_validation send
           end
         RBS
       end

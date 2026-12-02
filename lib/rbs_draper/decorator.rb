@@ -13,6 +13,8 @@ module RbsDraper
     end
 
     class Generator
+      BUILTIN_MODULES = %w[::Object ::BasicObject ::Kernel].freeze #: Array[String]
+
       attr_reader :klass #: singleton(Draper::Decorator)
       attr_reader :klass_name #: String
       attr_reader :rbs_builder #: RBS::DefinitionBuilder
@@ -103,8 +105,32 @@ module RbsDraper
         delegated_methods.filter_map do |name, method|
           next if user_defined_class&.methods&.fetch(name, nil)
 
-          "def #{name}: #{method.method_types.join(" | ")}"
+          if (old_name = builtin_alias_old_name(method))
+            "alias #{name} #{old_name}"
+          else
+            "def #{name}: #{method.method_types.join(" | ")}"
+          end
         end.join("\n")
+      end
+
+      # Returns the aliased name (old name of the alias) if the alias chain resolves to a method
+      # of Object, BasicObject or Kernel (ex. `alias read_attribute_for_validation send`).
+      # The decorator inherits such methods, so it can be declared as an alias instead of
+      # copying method types that depend on the version of RBS core signatures.
+      #
+      # @rbs method: RBS::Definition::Method
+      def builtin_alias_old_name(method) #: Symbol?
+        alias_member = method.alias_member
+        return unless alias_member
+
+        # Follow the alias chain (ex. `alias b a` and `alias a send`) to the original method
+        original = method
+        while (aliased = original.alias_of)
+          original = aliased
+        end
+        return unless BUILTIN_MODULES.include? original.defined_in.to_s
+
+        alias_member.old_name
       end
 
       def footer #: String
@@ -136,7 +162,7 @@ module RbsDraper
 
         decorated_klass.methods.keys.sort.filter_map do |name|
           method = decorated_klass.methods.fetch(name)
-          next if %w[::Object ::BasicObject ::Kernel].include? method.defined_in.to_s
+          next if BUILTIN_MODULES.include? method.defined_in.to_s
 
           [name, method] if method.accessibility == :public
         end
